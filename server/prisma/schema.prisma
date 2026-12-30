@@ -1,0 +1,117 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Metal {
+  GOLD
+  SILVER
+}
+
+enum Purity {
+  K18
+  K22
+  K24
+  S925
+}
+
+model Business {
+  id            String           @id @default(uuid()) @db.Uuid
+  name          String           @db.VarChar(160)
+  importDutyPct Decimal          @default(15) @map("import_duty_pct") @db.Decimal(5, 2)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  users         User[]
+  products      Product[]
+  priceHistory  PricingHistory[]
+
+  @@map("businesses")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  businessId   String   @map("business_id") @db.Uuid
+  name         String   @db.VarChar(120)
+  email        String   @unique @db.VarChar(254)
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  business     Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+  @@map("users")
+}
+
+model Product {
+  id              String           @id @default(uuid()) @db.Uuid
+  businessId      String           @map("business_id") @db.Uuid
+  name            String           @db.VarChar(160)
+  metal           Metal
+  purity          Purity
+  weightGrams     Decimal          @map("weight_grams") @db.Decimal(10, 3)
+  purchaseCost    Decimal          @map("purchase_cost") @db.Decimal(14, 2)
+  makingCharges   Decimal          @default(0) @map("making_charges") @db.Decimal(14, 2)
+  additionalCosts Decimal          @default(0) @map("additional_costs") @db.Decimal(14, 2)
+  sellingPrice    Decimal          @map("selling_price") @db.Decimal(14, 2)
+  minMarginPct    Decimal          @map("min_margin_pct") @db.Decimal(5, 2)
+  targetMarginPct Decimal          @map("target_margin_pct") @db.Decimal(5, 2)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  business        Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  priceHistory    PricingHistory[]
+
+  // Lets pricing_history prove that its product belongs to the same business.
+  @@unique([id, businessId])
+  @@index([businessId, metal])
+  @@map("products")
+}
+
+/// Shared market data: international rate per gram of fine metal, before import duty.
+model MetalPriceSnapshot {
+  id         String   @id @default(uuid()) @db.Uuid
+  metal      Metal
+  inrPerGram Decimal  @map("inr_per_gram") @db.Decimal(14, 4)
+  source     String   @db.VarChar(60)
+  isMock     Boolean  @default(false) @map("is_mock")
+  pricedAt   DateTime @map("priced_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([metal, source, pricedAt])
+  @@index([metal, pricedAt])
+  @@map("metal_price_snapshots")
+}
+
+/// Shared market data, on the same before-duty basis as the snapshots.
+model PriceForecast {
+  id          String   @id @default(uuid()) @db.Uuid
+  metal       Metal
+  horizonDays Int      @map("horizon_days")
+  basePrice   Decimal  @map("base_price") @db.Decimal(14, 4)
+  estimate    Decimal  @db.Decimal(14, 4)
+  low         Decimal  @db.Decimal(14, 4)
+  high        Decimal  @db.Decimal(14, 4)
+  method      String   @db.VarChar(60)
+  isMock      Boolean  @default(false) @map("is_mock")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([metal, horizonDays, createdAt])
+  @@map("price_forecasts")
+}
+
+model PricingHistory {
+  id              String   @id @default(uuid()) @db.Uuid
+  businessId      String   @map("business_id") @db.Uuid
+  productId       String   @map("product_id") @db.Uuid
+  oldSellingPrice Decimal? @map("old_selling_price") @db.Decimal(14, 2)
+  newSellingPrice Decimal  @map("new_selling_price") @db.Decimal(14, 2)
+  metalRate       Decimal? @map("metal_rate") @db.Decimal(14, 4)
+  marginPct       Decimal? @map("margin_pct") @db.Decimal(9, 2)
+  changedAt       DateTime @default(now()) @map("changed_at") @db.Timestamptz(3)
+  business        Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product         Product  @relation(fields: [productId, businessId], references: [id, businessId], onDelete: Cascade)
+
+  @@index([businessId, productId, changedAt])
+  @@map("pricing_history")
+}
